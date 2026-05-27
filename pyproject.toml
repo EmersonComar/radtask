@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "radtask"
+version = "1.0.0"
+description = "Ferramenta CLI de gerenciamento de tarefas com IA"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "google-genai>=0.7.0",
+    "google-api-python-client>=2.0.0",
+    "google-auth-httplib2>=0.2.0",
+    "google-auth-oauthlib>=1.0.0",
+    "sqlalchemy>=2.0.0",
+    "python-dotenv>=1.0.0",
+    "pyinstaller>=6.19.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0"]
+
+[project.scripts]
+task = "radtask.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["radtask*"]

@@ -1,0 +1,57 @@
+# === Python ===
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.Python
+
+# === Virtualenv ===
+.venv/
+venv/
+env/
+ENV/
+
+# === Build / distribuição ===
+build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+wheels/
+
+# === Instalação editable ===
+*.editable
+
+# === Pytest / testes ===
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+
+# === Mypy / type checkers ===
+.mypy_cache/
+.dmypy.json
+
+# === IDEs ===
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# === Dados sensíveis do RadTask ===
+# Nunca versionar credenciais OAuth e tokens
+credentials.json
+token.json
+.env
+
+# === Banco de dados local ===
+*.sqlite
+*.sqlite3
+*.db
+
+# === Sistema operacional ===
+.DS_Store
+Thumbs.db
+desktop.ini
