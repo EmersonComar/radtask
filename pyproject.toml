@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "radtask"
-version = "1.0.0"
+version = "1.1.0"
 description = "Ferramenta CLI de gerenciamento de tarefas com IA"
 readme = "README.md"
 requires-python = ">=3.14"
@@ -16,6 +16,9 @@ dependencies = [
     "sqlalchemy>=2.0.0",
     "python-dotenv>=1.0.0",
     "pyinstaller>=6.19.0",
+    "keyring>=25.0.0",
+    "cryptography>=42.0.0",
+    "secretstorage>=3.3.0",
 ]
 
 [project.optional-dependencies]

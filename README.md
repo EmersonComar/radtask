@@ -21,7 +21,7 @@ task --config
 
 Crie sua chave em: https://aistudio.google.com/
 
-As configuracoes sao salvas em `~/.radtask/.env`.
+As configuracoes sao salvas em `~/.radtask/.env.enc` (criptografado).
 
 ## Uso rapido
 
@@ -121,15 +121,16 @@ sudo apt install libnotify-bin
 
 | Provedor | Configuracao |
 |----------|-------------|
-| Google Gemini (padrao) | `GEMINI_API_KEY` em `~/.radtask/.env` |
+| Google Gemini (padrao) | `GEMINI_API_KEY` armazenada cifrada em `~/.radtask/.env.enc` |
 | Ollama (local, futuro) | `AI_PROVIDER=ollama` + `OLLAMA_HOST` |
 
 ## Estrutura de dados
 
 - `~/.radtask/db.sqlite` — banco de dados SQLite
-- `~/.radtask/.env` — configuracoes
-- `~/.radtask/credentials.json` — credenciais Google Calendar
-- `~/.radtask/token.json` — token OAuth2 (gerado automaticamente)
+- `~/.radtask/.env.enc` — configuracoes **criptografadas** (AES-256-GCM)
+- `~/.radtask/credentials.json.enc` — credenciais Google Calendar (criptografadas)
+- `~/.radtask/token.json.enc` — token OAuth2 (criptografado, gerado automaticamente)
+- `~/.radtask/.salt` — salt PBKDF2 para fallback headless (nao e segredo)
 
 ## Comandos completos
 
@@ -146,3 +147,73 @@ sudo apt install libnotify-bin
 | `task --config` | Configuracoes |
 | `task --config --setup-calendar` | Configurar Google Agenda |
 | `task --config --install-daemon` | Instalar daemon de alertas |
+
+## Seguranca
+
+O RadTask protege todas as credenciais e tokens usando **AES-256-GCM** com
+chave gerenciada pelo sistema operacional.
+
+### Como funciona
+
+```
+ Chave AES-256 (32 bytes)
+       |
+       v
+ GNOME Keyring          Fallback headless
+ (Secret Service)  OU  (PBKDF2 + senha + salt)
+       |
+       v
+ Cifra / decifra em memoria
+       |
+       v
+ ~/.radtask/.env.enc          (AES-256-GCM)
+ ~/.radtask/credentials.json.enc
+ ~/.radtask/token.json.enc
+```
+
+- **Algoritmo**: AES-256-GCM — garante confidencialidade e integridade.
+  Qualquer adulteracao no arquivo cifrado e detectada na leitura.
+- **Chave**: armazenada no GNOME Keyring (Seahorse). Nunca e escrita em disco
+  em texto puro.
+- **Fallback headless**: em ambientes sem sessao grafica (SSH, servidor, CI),
+  a chave e derivada de uma senha via PBKDF2-HMAC-SHA256 (480.000 iteracoes).
+  O salt fica em `~/.radtask/.salt` e nao e secreto.
+- **Arquivos decifrados**: nunca sao persistidos em disco. Sao lidos em memoria
+  e, quando necessario (ex: OAuth Google), usados via tempfile seguro (0o600)
+  que e imediatamente removido apos uso.
+
+### Migrar configuracao existente
+
+Se voce ja tinha um `.env` em texto puro:
+
+```bash
+task --config
+# Escolha [5] Gerenciar criptografia
+# Escolha [1] Migrar .env para configuracao criptografada
+```
+
+O RadTask cifra o arquivo, pergunta se deseja remover o original e
+tambem cifra os arquivos do Google Calendar se existirem.
+
+### Backup da chave
+
+Para nao perder acesso aos seus arquivos cifrados:
+
+```bash
+task --config
+# Escolha [5] Gerenciar criptografia
+# Escolha [3] Exportar chave para backup
+```
+
+Guarde a chave em base64 em um gerenciador de senhas.
+Para restaurar: opcao [4] Importar chave de backup.
+
+### Rotacao de chave
+
+```bash
+task --config
+# Escolha [5] Gerenciar criptografia
+# Escolha [2] Rotacionar chave AES-256
+```
+
+Todos os arquivos cifrados sao re-cifrados automaticamente com a nova chave.

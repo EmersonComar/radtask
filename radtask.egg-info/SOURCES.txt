@@ -29,3 +29,6 @@ radtask/commands/show.py
 radtask/db/__init__.py
 radtask/db/models.py
 radtask/db/session.py
+radtask/security/__init__.py
+radtask/security/keyring_backend.py
+radtask/security/vault.py
