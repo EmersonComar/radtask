@@ -11,6 +11,9 @@ Requires-Dist: google-auth-oauthlib>=1.0.0
 Requires-Dist: sqlalchemy>=2.0.0
 Requires-Dist: python-dotenv>=1.0.0
 Requires-Dist: pyinstaller>=6.19.0
+Requires-Dist: keyring>=25.0.0
+Requires-Dist: cryptography>=42.0.0
+Requires-Dist: secretstorage>=3.3.0
 Provides-Extra: dev
 Requires-Dist: pytest>=8.0.0; extra == "dev"
 

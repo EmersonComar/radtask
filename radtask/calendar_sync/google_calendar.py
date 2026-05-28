@@ -6,10 +6,14 @@ Responsabilidades:
   - Criação de eventos (incluindo recorrentes via RRULE)
   - Remoção de eventos
   - Sincronização de lembretes (popup) respeitando alert_minutes_before
+  - Suporte transparente a credenciais criptografadas (.enc)
 """
 
 import json
+import os
+import tempfile
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
@@ -35,36 +39,111 @@ _RRULE_DAY = {
 # Autenticação
 # ──────────────────────────────────────────────────────────────────────────────
 
+def _load_key():
+    """Carrega a chave AES-256 do keyring (ou fallback PBKDF2)."""
+    from radtask.security import keyring_backend
+    return keyring_backend.load_key(config.RADTASK_DIR)
+
+
+def _decrypt_to_tempfile(enc_path: Path, key: bytes) -> str:
+    """
+    Decifra `enc_path` e grava em um arquivo temporário seguro (0o600).
+    Retorna o caminho do tempfile — o chamador é responsável por removê-lo.
+    """
+    from radtask.security import vault
+    data = vault.decrypt_file(enc_path, key)
+    fd, tmp_path = tempfile.mkstemp(prefix="radtask_", suffix=".json")
+    try:
+        os.write(fd, data)
+    finally:
+        os.close(fd)
+    os.chmod(tmp_path, 0o600)
+    return tmp_path
+
+
+def _persist_token(creds: Credentials, key: bytes | None) -> None:
+    """
+    Salva o token OAuth2.
+    Se a chave estiver disponível, cifra diretamente em token.json.enc.
+    Mantém token.json em texto puro apenas como fallback de legado.
+    """
+    token_json = creds.to_json()
+    if key is not None:
+        from radtask.security import vault
+        vault.encrypt_file_from_bytes(
+            config.GOOGLE_TOKEN_ENC_PATH,
+            token_json.encode("utf-8"),
+            key,
+        )
+        # Remove versão texto puro se existir
+        if config.GOOGLE_TOKEN_PATH.exists():
+            config.GOOGLE_TOKEN_PATH.unlink()
+    else:
+        # Modo legado
+        config.GOOGLE_TOKEN_PATH.write_text(token_json)
+
+
 def get_service():
     """
     Retorna um objeto de serviço autenticado da API Google Calendar.
     Na primeira execução, abre o browser para o fluxo OAuth2.
+
+    Suporta credenciais criptografadas (.enc) de forma transparente:
+    os arquivos são decifrados para arquivos temporários em memória e
+    removidos após uso — nunca ficam no disco em texto puro.
     """
     creds: Credentials | None = None
+    tmp_token:  str | None = None
+    tmp_creds:  str | None = None
 
-    if config.GOOGLE_TOKEN_PATH.exists():
-        creds = Credentials.from_authorized_user_file(
-            str(config.GOOGLE_TOKEN_PATH), config.GOOGLE_SCOPES
-        )
+    # Determina se estamos operando em modo criptografado
+    key: bytes | None = None
+    try:
+        from radtask.security import keyring_backend
+        if keyring_backend.key_exists(config.RADTASK_DIR):
+            key = _load_key()
+    except Exception:
+        pass
 
-    if not creds or not creds.valid:
-        if creds and creds.expired and creds.refresh_token:
-            creds.refresh(Request())
-        else:
-            if not config.GOOGLE_CREDENTIALS_PATH.exists():
-                raise FileNotFoundError(
-                    f"Arquivo credentials.json nao encontrado em: "
-                    f"{config.GOOGLE_CREDENTIALS_PATH}\n"
-                    "Execute 'task --config --setup-calendar' para configurar."
-                )
-            flow = InstalledAppFlow.from_client_secrets_file(
-                str(config.GOOGLE_CREDENTIALS_PATH),
-                config.GOOGLE_SCOPES,
+    try:
+        # ── Carrega o token ───────────────────────────────────────────────
+        if config.GOOGLE_TOKEN_ENC_PATH.exists() and key:
+            tmp_token = _decrypt_to_tempfile(config.GOOGLE_TOKEN_ENC_PATH, key)
+            creds = Credentials.from_authorized_user_file(tmp_token, config.GOOGLE_SCOPES)
+        elif config.GOOGLE_TOKEN_PATH.exists():
+            creds = Credentials.from_authorized_user_file(
+                str(config.GOOGLE_TOKEN_PATH), config.GOOGLE_SCOPES
             )
-            creds = flow.run_local_server(port=0)
 
-        # Salva o token para as próximas execuções
-        config.GOOGLE_TOKEN_PATH.write_text(creds.to_json())
+        # ── Valida / renova token ─────────────────────────────────────────
+        if not creds or not creds.valid:
+            if creds and creds.expired and creds.refresh_token:
+                creds.refresh(Request())
+                _persist_token(creds, key)
+            else:
+                # Precisa do credentials.json para o fluxo OAuth2
+                if config.GOOGLE_CREDENTIALS_ENC_PATH.exists() and key:
+                    tmp_creds = _decrypt_to_tempfile(config.GOOGLE_CREDENTIALS_ENC_PATH, key)
+                    creds_path = tmp_creds
+                elif config.GOOGLE_CREDENTIALS_PATH.exists():
+                    creds_path = str(config.GOOGLE_CREDENTIALS_PATH)
+                else:
+                    raise FileNotFoundError(
+                        "Arquivo credentials.json nao encontrado.\n"
+                        "Execute 'task --config --setup-calendar' para configurar."
+                    )
+
+                flow = InstalledAppFlow.from_client_secrets_file(
+                    creds_path, config.GOOGLE_SCOPES
+                )
+                creds = flow.run_local_server(port=0)
+                _persist_token(creds, key)
+
+    finally:
+        # Limpa tempfiles — nunca deixa conteúdo decifrado no disco
+        for tmp in [tmp_token, tmp_creds]:
+            if tmp and Path(tmp).exists():
+                os.unlink(tmp)
 
     return build("calendar", "v3", credentials=creds)
 
